@@ -10,11 +10,11 @@
 
 ### 1.1 Purpose
 
-AccessFlow allows employees to request temporary access to internal resources using natural language.
+AskCess allows employees to request temporary access to internal resources using natural language.
 
 The application interprets the request, validates the extracted information, evaluates deterministic access policies, coordinates required human approvals, and provisions access through a simulated Identity and Access Management (IAM) integration.
-
-Every access grant has a mandatory expiration date. AccessFlow schedules its revocation and records the relevant actions in an audit history.
+  
+Every access grant has a mandatory expiration date. AskCess schedules its revocation and records the relevant actions in an audit history.
 
 ### 1.2 Core principle
 
@@ -33,7 +33,7 @@ An employee submits:
 
 > I need read-only access to the financial reporting database for the annual audit. I need it until January 31, 2027.
 
-AccessFlow:
+AskCess:
 
 1. Extracts the requested resource, permission, purpose, and expiration.
 2. Validates the extracted information.
@@ -740,8 +740,8 @@ Each external operation receives a stable operation ID.
 Example:
 
 ```text
-accessflow:{request_id}:provision
-accessflow:{grant_id}:revoke
+AskCess:{request_id}:provision
+AskCess:{grant_id}:revoke
 ```
 
 The mock IAM integration maintains a unique operation record.
@@ -1429,7 +1429,7 @@ Deployment provider selection should be finalized after checking current free-ti
 ## 18. Repository Structure
 
 ```text
-accessflow/
+AskCess/
 ├── backend/
 │   ├── app/
 │   │   ├── api/
@@ -1571,4 +1571,4 @@ The architecture should make these additions possible, but the MVP should not im
 | Observability | OpenTelemetry | Traceability across API, worker, AI, and integrations |
 | Deployment | Docker Compose plus free-tier hosting | Reproducible and cost-conscious |
 
-**Final architectural principle:** AccessFlow should be a reliable access-management application with an AI-assisted request interface, not an AI agent that happens to manage access.
+**Final architectural principle:** AskCess should be a reliable access-management application with an AI-assisted request interface, not an AI agent that happens to manage access.
