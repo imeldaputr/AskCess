@@ -15,3 +15,11 @@ SessionLocal = sessionmaker(
 
 class Base(DeclarativeBase):
     pass
+
+
+def get_db():
+    db = SessionLocal()
+    try:
+        yield db # FastAPI use the session during the request
+    finally:
+        db.close() # ... then close it 

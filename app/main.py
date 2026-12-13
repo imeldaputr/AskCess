@@ -1,5 +1,9 @@
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.models.resource import Resource
 
 
 class AccessRequestCreate(BaseModel):
@@ -22,19 +26,9 @@ def health_check():
     }
 
 @app.get("/resources")
-def get_resources():
-    return [
-        {
-            "id": 1,
-            "name": "Finance Database",
-            "permissions": ["read", "write"],
-        },
-        {
-            "id": 2,
-            "name": "Marketing Dashboard",
-            "permissions": ["read"],
-        }
-    ]
+def get_resources(db: Session = Depends(get_db)): # call get_db() to get a database session
+    resources = db.query(Resource).all() # SELECT * FROM resources
+    return resources
 
 @app.post("/requests", status_code=201)
 def create_access_request(request: AccessRequestCreate):
