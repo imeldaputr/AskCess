@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models.resource import Resource
+from app.routers.resources import router as resources_router
 from app.schemas.resource import ResourceResponse
 
 
@@ -19,30 +20,14 @@ app = FastAPI(
     version="0.1.0",
 )
 
+app.include_router(resources_router) # Include the resources router in the main FastAPI app
+
 @app.get("/health")
 def health_check():
     return {
         "status": "ok",
         "service": "askcess-api",
     }
-
-@app.get("/resources", response_model=list[ResourceResponse])
-def get_resources(db: Session = Depends(get_db)): # call get_db() to get a database session
-    return db.query(Resource).all() # SELECT * FROM resources
-
-@app.get("/resources/{resource_id}", response_model=ResourceResponse)
-def get_resource(resource_id: int, db: Session = Depends(get_db)):
-    resource = db.query(Resource).filter(
-        Resource.id == resource_id
-    ).first() # Take first result of query, or None if no results found
-
-    if resource is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Resource not found",
-        )
-
-    return resource
 
 @app.post("/requests", status_code=201)
 def create_access_request(request: AccessRequestCreate):
