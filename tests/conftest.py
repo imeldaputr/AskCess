@@ -1,6 +1,8 @@
 # To define shared pytest fixtures
 # Fixtures can be used by many test files without importing manually
 import pytest
+from alembic import command
+from alembic.config import Config
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, delete
 from sqlalchemy.orm import sessionmaker
@@ -15,11 +17,18 @@ from app.models.resource import Resource
 def test_engine():
     engine = create_engine(settings.test_database_url)
 
-    Base.metadata.create_all(bind=engine)
+    alembic_cfg = Config("alembic.ini")
+    alembic_cfg.set_main_option(
+        "sqlalchemy.url",
+        settings.test_database_url.replace("%", "%%"),
+    )
+
+    # Schema is created from migration history, not from models
+    command.upgrade(alembic_cfg, "head") # apply migrations to the test database
 
     yield engine
 
-    Base.metadata.drop_all(bind=engine)
+    command.downgrade(alembic_cfg, "base") # revert migrations after tests are done
     engine.dispose()
 
 
