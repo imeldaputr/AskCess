@@ -1,7 +1,18 @@
-from datetime import datetime, timezone
+from datetime import datetime
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, func
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    func,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+
 
 from app.database import Base
 
@@ -16,7 +27,7 @@ class User(Base):
         ),
         Index(
             "uq_users_email_lower",
-            func.lower(email),
+            text("lower(email)"),
             unique=True,
         ),
     )

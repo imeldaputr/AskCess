@@ -5,9 +5,9 @@ from sqlalchemy import pool
 
 from alembic import context
 
+from app import models
 from app.config import settings
 from app.database import Base
-from app.models.resource import Resource
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
