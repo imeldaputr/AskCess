@@ -12,6 +12,7 @@
 | Runtime-verified | Resource API lists and reads active resources, creates and patches them, and soft-deactivates them. Integration tests also cover the 150-character name limit and explicit null rejection on PATCH. |
 | Runtime-verified foundation | User manager and Resource owner relationships round-trip in PostgreSQL. Both foreign keys use `ON DELETE SET NULL`; case-insensitive email uniqueness and the no-self-manager check are enforced. No demo identity/session layer or resource-permission catalog exists yet. |
 | Placeholder | `POST /requests` validates and echoes a duration-based payload. It does not interpret text, persist a request, bind it to a requester, or authorize anything. |
+| Runtime-verified demo | `POST /demo/requests/interpret` turns a documented English sentence pattern into a proposal or clarification using a deterministic mock and an in-memory synthetic catalog. It does not access the database, create a request, or authorize anything. |
 | Planned | Provider-backed interpretation and evaluation; grounded bilingual Policy Assistant/Copilot; deterministic policy; approvals; durable workflow; mock IAM; expiry/revocation; audit and traceability; Next.js UI and deployment. |
 
 ## Verification
@@ -19,6 +20,7 @@
 - Effective PostgreSQL settings resolve to distinct local development and test databases using the same role. The pytest fixture checks that the test target is the dedicated local database and at Alembic head. Tests use an outer transaction and savepoints, not schema or table cleanup.
 - Both offline migration directions rendered successfully after removing the unnamed constraint drop. The authorized upgrade ran only on the test database, from base to `3dc723f5ccd0`. Live downgrade was not run.
 - Pytest passed twice in succession: 12 tests in each run, including the empty-catalog check on the second run.
+- All 10 standalone interpretation demo tests passed without a database connection.
 
 ## Findings and technical debt
 
@@ -28,9 +30,8 @@
 
 ## Next implementation batches
 
-1. **Deliver a working interpretation demo:** build the mock-provider and validation path for bounded text → proposal or clarification, with synthetic fixtures and deterministic tests. Resolve resources and scoped permissions against a minimal catalog and validate expiration in backend code. No request creation or access grant.
-2. **Wire the MVP interpretation endpoint:** settle UUID/catalog compatibility before adding foreign keys; add demo identity, persisted interpretation records, and provider/prompt/version and usage tracking. Before wiring confirmation, enforce the 15-minute, single-use, requester-bound reference and consume it atomically during request creation. Add an optional real provider and report real-model extraction quality separately.
-3. **Then build policy retrieval and grounded citations**, followed by deterministic authorization and the rest of the workflow. RAG can answer document questions before policy enforcement exists; the requester-specific `explain_policy` tool and its structured decision block depend on the deterministic engine.
+1. **Wire the MVP interpretation endpoint:** settle UUID/catalog compatibility before adding foreign keys; add demo identity, persisted interpretation records, and provider/prompt/version and usage tracking. Before wiring confirmation, enforce the 15-minute, single-use, requester-bound reference and consume it atomically during request creation. Add an optional real provider and report real-model extraction quality separately.
+2. **Then build policy retrieval and grounded citations**, followed by deterministic authorization and the rest of the workflow. RAG can answer document questions before policy enforcement exists; the requester-specific `explain_policy` tool and its structured decision block depend on the deterministic engine.
 
 ## Roadmap change
 
