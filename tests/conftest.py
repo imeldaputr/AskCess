@@ -1,5 +1,3 @@
-# To define shared pytest fixtures
-# Fixtures can be used by many test files without importing manually
 import pytest
 from alembic.config import Config
 from alembic.migration import MigrationContext
@@ -10,12 +8,11 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.database import Base, get_db
+from app.database import get_db
 from app.main import app
-from app.models.resource import Resource
 
 
-@pytest.fixture(scope="session") # test engine & tables are created once per test session
+@pytest.fixture(scope="session")
 def test_engine():
     dev_url = make_url(settings.database_url)
     test_url = make_url(settings.test_database_url)
@@ -44,6 +41,7 @@ def test_engine():
         yield engine
     finally:
         engine.dispose()
+
 
 @pytest.fixture
 def db_session(test_engine):

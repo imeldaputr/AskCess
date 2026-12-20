@@ -1,3 +1,6 @@
+import pytest
+
+
 def test_list_resources(client):
     response = client.get("/resources")
 
@@ -69,6 +72,38 @@ def test_update_resource(client):
 
     assert update_response.status_code == 200
     assert update_response.json()["name"] == "Updated HR Database"
+
+
+def test_resource_name_length_boundary(client):
+    response = client.post(
+        "/resources",
+        json={"name": "A" * 150, "description": "A test resource."},
+    )
+    assert response.status_code == 201
+    assert response.json()["name"] == "A" * 150
+
+    url = f"/resources/{response.json()['id']}"
+    assert client.patch(url, json={"name": "B" * 150}).status_code == 200
+    assert client.patch(url, json={"name": "B" * 151}).status_code == 422
+    assert client.post(
+        "/resources",
+        json={"name": "A" * 151, "description": "A test resource."},
+    ).status_code == 422
+
+
+@pytest.mark.parametrize("field", ["name", "description"])
+def test_patch_rejects_explicit_null(client, field):
+    response = client.post(
+        "/resources",
+        json={"name": "Test Resource", "description": "A test resource."},
+    )
+    assert response.status_code == 201
+    original = response.json()
+    url = f"/resources/{original['id']}"
+
+    assert client.patch(url, json={field: None}).status_code == 422
+    assert client.patch(url, json={}).json() == original
+    assert client.get(url).json() == original
 
 
 def test_delete_resource(client):
