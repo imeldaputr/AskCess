@@ -1,16 +1,18 @@
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from hashlib import sha256
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, select, update
+from sqlalchemy import create_engine, event, select, update
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from app.config import settings
 from app.database import Base, get_db
 from app.main import app
+from app.models.access_request import AccessRequest
 from app.models.interpretation import Interpretation
 from app.models.resource import Resource
 from app.models.resource_permission import ResourcePermission
@@ -22,6 +24,7 @@ from app.routers.auth import SESSION_COOKIE
 ORIGIN = "https://demo.example.test"
 AUTH = "/api/v1/auth"
 INTERPRET = "/api/v1/requests/interpret"
+CONFIRM = "/api/v1/requests"
 
 
 @pytest.fixture
@@ -200,3 +203,127 @@ def test_clarification_and_client_supplied_requester_do_not_write(auth_client):
     assert client.post(INTERPRET, json={**body, "requester_id": 999}, headers=headers).status_code == 422
     with Session(engine) as db:
         assert db.scalar(select(Interpretation.id)) is None
+
+
+@pytest.fixture
+def confirmable_proposal(auth_client):
+    client, engine = auth_client
+    with Session(engine) as db:
+        resource = Resource(name="Support Dashboard", description="Synthetic resource")
+        db.add(resource)
+        db.flush()
+        db.add(
+            ResourcePermission(
+                resource_id=resource.id, name="Read", description="Read only", risk_level="LOW"
+            )
+        )
+        db.commit()
+    login_response = login(client)
+    assert login_response.status_code == 200
+    requester_id = login_response.json()["id"]
+    expires_on = datetime.now(settings.business_timezone).date() + timedelta(days=7)
+    response = client.post(
+        INTERPRET,
+        json={"text": f"I need read access to Support Dashboard for testing until {expires_on}"},
+        headers={"Origin": ORIGIN},
+    )
+    assert response.status_code == 200
+    proposal = response.json()
+    return {
+        "interpretation_id": proposal["interpretation_id"],
+        "resource_id": proposal["resource"]["id"],
+        "permission_id": proposal["permission"]["id"],
+        "purpose": proposal["purpose"],
+        "requested_expires_at": proposal["requested_expires_at"],
+    }, requester_id, expires_on
+
+
+def confirm(client, body):
+    return client.post(CONFIRM, json=body, headers={"Origin": ORIGIN})
+
+
+def test_confirmation_creates_exactly_one_pending_request(auth_client, monkeypatch, confirmable_proposal):
+    client, engine = auth_client
+    body, requester_id, expires_on = confirmable_proposal
+    business_timezone = ZoneInfo("Europe/Berlin")
+    monkeypatch.setattr(settings, "business_timezone", business_timezone)
+    expected_expiry = datetime.combine(
+        expires_on + timedelta(days=1), time.min, tzinfo=business_timezone
+    ).astimezone(UTC)
+
+    response = confirm(client, body)
+
+    assert response.status_code == 201
+    result = response.json()
+    assert result["status"] == "PENDING_POLICY"
+    assert datetime.fromisoformat(result["requested_expires_at"]) == expected_expiry
+    assert confirm(client, body).status_code == 409
+    with Session(engine) as db:
+        request = db.scalars(select(AccessRequest)).one()
+        proposal = db.get(Interpretation, UUID(body["interpretation_id"]))
+        assert proposal is not None
+        assert proposal.consumed_at is not None
+        assert request.id == UUID(result["id"])
+        assert request.status == "PENDING_POLICY"
+        assert request.interpretation_id == proposal.id
+        assert request.requester_id == requester_id
+        assert request.resource_id == body["resource_id"]
+        assert request.permission_id == UUID(body["permission_id"])
+        assert request.purpose == body["purpose"]
+        assert request.requested_expires_at.replace(tzinfo=UTC) == expected_expiry
+
+
+@pytest.mark.parametrize(
+    ("change", "expected_status"),
+    [("different owner", 404), ("expired", 410), ("detail changed", 409), ("inactive resource", 409)],
+)
+def test_invalid_confirmation_does_not_consume_proposal(
+    auth_client, confirmable_proposal, change, expected_status
+):
+    client, engine = auth_client
+    body, _, _ = confirmable_proposal
+    with Session(engine) as db:
+        proposal = db.get(Interpretation, UUID(body["interpretation_id"]))
+        assert proposal is not None
+        if change == "different owner":
+            proposal.requester_id = db.scalars(
+                select(User.id).where(User.email == "other@demo.example.test")
+            ).one()
+        elif change == "expired":
+            proposal.confirmation_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+        elif change == "detail changed":
+            body["purpose"] = "different purpose"
+        elif change == "inactive resource":
+            resource = db.get(Resource, proposal.resource_id)
+            assert resource is not None
+            resource.is_active = False
+        db.commit()
+
+    assert confirm(client, body).status_code == expected_status
+    with Session(engine) as db:
+        assert db.scalar(select(AccessRequest.id)) is None
+        proposal = db.get(Interpretation, UUID(body["interpretation_id"]))
+        assert proposal is not None
+        assert proposal.consumed_at is None
+
+
+def test_failed_insert_leaves_proposal_available_for_retry(auth_client, confirmable_proposal):
+    client, engine = auth_client
+    body, _, _ = confirmable_proposal
+
+    def fail_insert(mapper, connection, target):
+        raise RuntimeError("Simulated request insert failure")
+
+    event.listen(AccessRequest, "before_insert", fail_insert)
+    try:
+        with pytest.raises(RuntimeError, match="Simulated request insert failure"):
+            confirm(client, body)
+    finally:
+        event.remove(AccessRequest, "before_insert", fail_insert)
+
+    with Session(engine) as db:
+        assert db.scalar(select(AccessRequest.id)) is None
+        proposal = db.get(Interpretation, UUID(body["interpretation_id"]))
+        assert proposal is not None
+        assert proposal.consumed_at is None
+    assert confirm(client, body).status_code == 201
