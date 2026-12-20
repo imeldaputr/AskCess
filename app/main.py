@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models.resource import Resource
+from app.routers.auth import router as auth_router
 from app.routers.interpretation_demo import router as interpretation_demo_router
 from app.routers.resources import router as resources_router
 from app.schemas.resource import ResourceResponse
@@ -23,6 +24,7 @@ app = FastAPI(
 
 app.include_router(resources_router) # Include the resources router in the main FastAPI app
 app.include_router(interpretation_demo_router)
+app.include_router(auth_router)
 
 @app.get("/health")
 def health_check():
