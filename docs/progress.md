@@ -14,7 +14,8 @@
 | Placeholder | `POST /requests` validates and echoes a duration-based payload. It does not interpret text, persist a request, bind it to a requester, or authorize anything. |
 | Runtime-verified demo | `POST /demo/requests/interpret` turns a documented English sentence pattern into a proposal or clarification using a deterministic mock and an in-memory synthetic catalog. It does not access the database, create a request, or authorize anything. |
 | Runtime-verified in PostgreSQL test | `POST /demo/requests/interpret/catalog` uses the same mock extraction with a database-backed catalog. It only proposes access for a single active resource with a matching scoped permission. It does not create requests or authorize access. Use synthetic catalog data only for this demo endpoint. |
-| Implemented; PostgreSQL migration pending | Demo login, identity lookup and logout under `/api/v1/auth` support the seeded Alice employee account. The server stores hashed expiring session tokens; write routes check the configured origin. `DEMO_AUTH_ORIGIN` defaults to `http://127.0.0.1:8000`; `DEMO_COOKIE_SECURE` defaults to true and can be disabled for local plain HTTP. Interpretation is not yet attached to a session. |
+| Runtime-verified in PostgreSQL test | Demo login, identity lookup and logout under `/api/v1/auth` support the seeded Alice employee account. The server stores hashed expiring session tokens; write routes check the configured origin. `DEMO_AUTH_ORIGIN` defaults to `http://127.0.0.1:8000`; `DEMO_COOKIE_SECURE` defaults to true and can be disabled for local plain HTTP. |
+| Implemented; PostgreSQL migration pending | `POST /api/v1/requests/interpret` stores valid mock proposals against the authenticated requester and resolved catalog IDs. It returns an interpretation reference and a 15-minute confirmation deadline, distinct from the requested access expiration date. It does not store raw input, persist clarifications, or create requests. The deadline is recorded; no confirmation endpoint exists yet. |
 | Planned | Provider-backed interpretation and evaluation; grounded bilingual Policy Assistant/Copilot; deterministic policy; approvals; durable workflow; mock IAM; expiry/revocation; audit and traceability; Next.js UI and deployment. |
 
 ## Verification
@@ -23,7 +24,8 @@
 - Both offline migration directions rendered successfully after removing the unnamed constraint drop. The authorized upgrade ran only on the test database, from base to `3dc723f5ccd0`. Live downgrade was not run.
 - Pytest passed twice in succession: 12 tests in each run, including the empty-catalog check on the second run.
 - After applying `65c6254651bc` to PostgreSQL test, all 27 existing tests passed. A PostgreSQL catalog endpoint smoke test returned the expected proposal and verified rollback removed the synthetic resource and permission.
-- All 24 auth and interpretation tests passed together without PostgreSQL (9 auth, 10 standalone interpretation, 5 catalog). Offline PostgreSQL SQL rendered in both directions for `7c42fb96e15a`. The session migration was not applied; rerunning the full suite requires bringing the test database to this new head.
+- After applying `7c42fb96e15a` to PostgreSQL test, all 36 then-existing tests passed. A PostgreSQL login smoke test confirmed the seeded Alice account, identity lookup, logout, and rejection of the old session token.
+- All 27 auth and interpretation tests passed without PostgreSQL, including three tests for the saved proposal path. Upgrade and downgrade SQL for `0e3c2b8a54df` rendered offline. The saved-proposal migration was not applied; rerunning the full suite requires bringing the test database to the new head.
 
 ## Findings and technical debt
 
@@ -33,7 +35,7 @@
 
 ## Next implementation batches
 
-1. **Wire the MVP interpretation endpoint:** verify demo sessions on PostgreSQL test, then derive the requester from the validated session when saving an interpretation. Settle UUID/catalog compatibility before adding foreign keys and track provider, model, prompt version, and usage. Before wiring confirmation, enforce the 15-minute, single-use, requester-bound reference and consume it atomically during request creation. Add an optional real provider and report real-model extraction quality separately.
+1. **Wire confirmation:** verify saved interpretation on PostgreSQL test, then enforce the 15-minute, single-use, requester-bound reference and consume it atomically during request creation. Revalidate the referenced resource and permission at confirmation. Finish MVP UUID alignment, interpretation retention and metadata, shared usage tracking, and optional real-provider evaluation separately.
 2. **Then build policy retrieval and grounded citations**, followed by deterministic authorization and the rest of the workflow. RAG can answer document questions before policy enforcement exists; the requester-specific `explain_policy` tool and its structured decision block depend on the deterministic engine.
 
 ## Roadmap change

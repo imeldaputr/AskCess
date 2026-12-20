@@ -1,6 +1,9 @@
 import re
 from collections.abc import Callable
 from datetime import date, timedelta
+from uuid import UUID
+
+from pydantic import Field
 
 from app.schemas.interpretation import AccessProposal, Clarification, ExtractedRequest
 from app.services.resource_catalog import CatalogResource
@@ -16,6 +19,12 @@ MOCK_REQUEST_PATTERN = re.compile(
     re.IGNORECASE,
 )
 MAX_DURATION_DAYS = 30
+MOCK_VERSION = "sentence-template-v1"
+
+
+class ResolvedProposal(AccessProposal):
+    resource_id: int | None = Field(exclude=True)
+    permission_id: UUID | None = Field(exclude=True)
 
 
 def extract_with_mock(text: str) -> dict[str, str] | None:
@@ -28,7 +37,7 @@ def extract_with_mock(text: str) -> dict[str, str] | None:
 
 def find_mock_resources(name: str) -> list[CatalogResource]:
     return [
-        CatalogResource(resource, permissions)
+        CatalogResource(resource, dict.fromkeys(permissions))
         for resource, permissions in MOCK_CATALOG.items()
         if resource.casefold() == name.casefold()
     ]
@@ -39,7 +48,7 @@ def interpret(
     *,
     today: date,
     find_resources: Callable[[str], list[CatalogResource]] = find_mock_resources,
-) -> AccessProposal | Clarification:
+) -> ResolvedProposal | Clarification:
     raw_output = extract_with_mock(text)
     if raw_output is None:
         return Clarification(
@@ -74,9 +83,11 @@ def interpret(
     if not today < expires_on <= today + timedelta(days=MAX_DURATION_DAYS):
         return Clarification(question=f"What future date within {MAX_DURATION_DAYS} days should access expire?")
 
-    return AccessProposal(
+    return ResolvedProposal(
         resource=resource.name,
+        resource_id=resource.id,
         permission=permission,
+        permission_id=resource.permissions[permission],
         purpose=request.purpose,
         expires_on=expires_on,
     )

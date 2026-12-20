@@ -1,5 +1,6 @@
-from datetime import date
+from datetime import date, datetime
 from typing import Annotated, Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, StringConstraints
 
@@ -32,3 +33,26 @@ class Clarification(BaseModel):
     status: Literal["clarification"] = "clarification"
     mode: Literal["mock"] = "mock"
     question: str
+
+
+class ProposalResource(BaseModel):
+    id: int
+    name: str
+
+
+class ProposalPermission(BaseModel):
+    id: UUID
+    name: str
+
+
+class SavedProposal(BaseModel):
+    status: Literal["proposal"] = "proposal"
+    mode: Literal["mock"] = "mock"
+    interpretation_id: UUID
+    resource: ProposalResource
+    permission: ProposalPermission
+    purpose: str
+    requested_expires_at: date
+    confirmation_expires_at: datetime
+    clarification_needed: Literal[False] = False
+    warnings: tuple[str, ...] = ()

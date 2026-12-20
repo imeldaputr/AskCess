@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import get_db
+from app.models.user import User
 from app.schemas.auth import DemoIdentity, DemoLogin
 from app.services import demo_auth
 
@@ -18,6 +19,13 @@ SessionCookie = Annotated[str | None, Cookie(alias=SESSION_COOKIE)]
 def require_demo_origin(origin: Annotated[str | None, Header()] = None) -> None:
     if origin is None or origin == "null" or origin != settings.demo_auth_origin:
         raise HTTPException(status_code=403, detail="Invalid request origin.")
+
+
+def require_demo_user(db: Database, token: SessionCookie = None) -> User:
+    user = demo_auth.get_session_user(db, token)
+    if user is None:
+        raise HTTPException(status_code=401, detail="No active demo session.")
+    return user
 
 
 @router.post("/demo-login", dependencies=[Depends(require_demo_origin)])
@@ -41,10 +49,7 @@ def login(
 
 
 @router.get("/me")
-def me(db: Database, token: SessionCookie = None) -> DemoIdentity:
-    user = demo_auth.get_session_user(db, token)
-    if user is None:
-        raise HTTPException(status_code=401, detail="No active demo session.")
+def me(user: Annotated[User, Depends(require_demo_user)]) -> DemoIdentity:
     return DemoIdentity.model_validate(user)
 
 

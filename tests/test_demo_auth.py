@@ -1,5 +1,6 @@
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
+from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
@@ -10,6 +11,9 @@ from sqlalchemy.pool import StaticPool
 from app.config import settings
 from app.database import Base, get_db
 from app.main import app
+from app.models.interpretation import Interpretation
+from app.models.resource import Resource
+from app.models.resource_permission import ResourcePermission
 from app.models.user import User
 from app.models.user_session import UserSession
 from app.routers.auth import SESSION_COOKIE
@@ -17,6 +21,7 @@ from app.routers.auth import SESSION_COOKIE
 
 ORIGIN = "https://demo.example.test"
 AUTH = "/api/v1/auth"
+INTERPRET = "/api/v1/requests/interpret"
 
 
 @pytest.fixture
@@ -124,3 +129,74 @@ def test_login_rotates_the_session_token(auth_client):
     assert new_token != old_token
     assert client.get(f"{AUTH}/me").status_code == 200
     assert client.get(f"{AUTH}/me", headers={"Cookie": f"{SESSION_COOKIE}={old_token}"}).status_code == 401
+
+
+def test_interpretation_saves_catalog_ids_and_session_owner(auth_client):
+    client, engine = auth_client
+    with Session(engine) as db:
+        resource = Resource(name="Support Dashboard", description="Synthetic resource")
+        db.add(resource)
+        db.flush()
+        permission = ResourcePermission(
+            resource_id=resource.id, name="Read", description="Read only", risk_level="LOW"
+        )
+        db.add(permission)
+        db.flush()
+        resource_id, permission_id = resource.id, permission.id
+        db.commit()
+    login_response = login(client)
+    assert login_response.status_code == 200
+    requester_id = login_response.json()["id"]
+    expires_on = (datetime.now(UTC).date() + timedelta(days=7)).isoformat()
+
+    response = client.post(
+        INTERPRET,
+        json={"text": f"I need read access to Support Dashboard for testing until {expires_on}"},
+        headers={"Origin": ORIGIN},
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "proposal"
+    assert data["resource"] == {"id": resource_id, "name": "Support Dashboard"}
+    assert data["permission"] == {"id": str(permission_id), "name": "Read"}
+    assert data["requested_expires_at"] == expires_on
+    with Session(engine) as db:
+        proposal = db.get(Interpretation, UUID(data["interpretation_id"]))
+        assert proposal is not None
+        assert proposal.requester_id == requester_id
+        assert proposal.resource_id == resource_id
+        assert proposal.permission_id == permission_id
+        assert proposal.purpose == "testing"
+        assert proposal.provider == "mock"
+        assert proposal.prompt_version == "sentence-template-v1"
+        assert proposal.requested_expires_on.isoformat() == expires_on
+        assert proposal.confirmation_expires_at - proposal.created_at == timedelta(minutes=15)
+        assert datetime.fromisoformat(data["confirmation_expires_at"]) == (
+            proposal.confirmation_expires_at.replace(tzinfo=UTC)
+        )
+
+
+def test_anonymous_or_untrusted_origin_cannot_save_interpretations(auth_client):
+    client, engine = auth_client
+    body = {"text": "I need access"}
+    assert client.post(INTERPRET, json=body, headers={"Origin": ORIGIN}).status_code == 401
+    assert login(client).status_code == 200
+    assert client.post(INTERPRET, json=body).status_code == 403
+    with Session(engine) as db:
+        assert db.scalar(select(Interpretation.id)) is None
+
+
+def test_clarification_and_client_supplied_requester_do_not_write(auth_client):
+    client, engine = auth_client
+    assert login(client).status_code == 200
+    headers = {"Origin": ORIGIN}
+    body = {"text": "I need access"}
+
+    response = client.post(INTERPRET, json=body, headers=headers)
+    assert response.status_code == 200
+    assert response.json()["status"] == "clarification"
+    assert "interpretation_id" not in response.json()
+    assert client.post(INTERPRET, json={**body, "requester_id": 999}, headers=headers).status_code == 422
+    with Session(engine) as db:
+        assert db.scalar(select(Interpretation.id)) is None
