@@ -10,9 +10,10 @@
 | --- | --- |
 | Runtime-verified | FastAPI starts, ORM mappers configure, and `GET /health` returns 200. |
 | Runtime-verified | Resource API lists and reads active resources, creates and patches them, and soft-deactivates them. Integration tests also cover the 150-character name limit and explicit null rejection on PATCH. |
-| Runtime-verified foundation | User manager and Resource owner relationships round-trip in PostgreSQL. Both foreign keys use `ON DELETE SET NULL`; case-insensitive email uniqueness and the no-self-manager check are enforced. No demo identity/session layer or resource-permission catalog exists yet. |
+| Runtime-verified foundation | User manager and Resource owner relationships round-trip in PostgreSQL. Both foreign keys use `ON DELETE SET NULL`; case-insensitive email uniqueness and the no-self-manager check are enforced. No demo identity/session layer exists yet. |
 | Placeholder | `POST /requests` validates and echoes a duration-based payload. It does not interpret text, persist a request, bind it to a requester, or authorize anything. |
 | Runtime-verified demo | `POST /demo/requests/interpret` turns a documented English sentence pattern into a proposal or clarification using a deterministic mock and an in-memory synthetic catalog. It does not access the database, create a request, or authorize anything. |
+| Implemented; PostgreSQL migration pending | `POST /demo/requests/interpret/catalog` uses the same mock extraction with a database-backed catalog. It only proposes access for a single active resource with a matching scoped permission. It does not create requests or authorize access. Use synthetic catalog data only for this demo endpoint. |
 | Planned | Provider-backed interpretation and evaluation; grounded bilingual Policy Assistant/Copilot; deterministic policy; approvals; durable workflow; mock IAM; expiry/revocation; audit and traceability; Next.js UI and deployment. |
 
 ## Verification
@@ -20,12 +21,12 @@
 - Effective PostgreSQL settings resolve to distinct local development and test databases using the same role. The pytest fixture checks that the test target is the dedicated local database and at Alembic head. Tests use an outer transaction and savepoints, not schema or table cleanup.
 - Both offline migration directions rendered successfully after removing the unnamed constraint drop. The authorized upgrade ran only on the test database, from base to `3dc723f5ccd0`. Live downgrade was not run.
 - Pytest passed twice in succession: 12 tests in each run, including the empty-catalog check on the second run.
-- All 10 standalone interpretation demo tests passed without a database connection.
+- All 15 interpretation tests passed: 10 standalone tests without a database connection and 5 catalog tests against in-memory SQLite. PostgreSQL upgrade and downgrade SQL for `65c6254651bc` rendered offline; neither local PostgreSQL database was migrated in this batch. The full PostgreSQL suite requires the test database at the new head.
 
 ## Findings and technical debt
 
 1. **Rollback has a data limit.** Downgrade narrows resource names back to 100 characters and can fail if longer names exist. It does not silently truncate them.
-2. **The starter schema and API are not the MVP contract.** Integer User/Resource IDs, `full_name`, `is_admin`, and `owner_user_id` differ from the UUID, name, role, and owner contract in the specs. Resource names are not unique; classification and the permission catalog are missing. Unauthenticated Resource writes are scaffolding, not MVP admin functionality. The request echo is not the spec's versioned confirmation endpoint. Align or explicitly record substantive deviations before downstream foreign keys and API consumers depend on them.
+2. **The starter schema and API are not the MVP contract.** Integer User/Resource IDs, `full_name`, `is_admin`, and `owner_user_id` differ from the UUID, name, role, and owner contract in the specs. Permission records use UUIDs but reference the current integer Resource IDs; convert the foreign key when moving Resources to UUIDs. Resource names are not unique and classification is missing. Unauthenticated Resource writes are scaffolding, not MVP admin functionality. The request echo is not the spec's versioned confirmation endpoint.
 3. **Bootstrap and README need follow-up.** The seed script is not idempotent and only creates unowned resources; the table-creation script bypasses migration history. [README](../README.md) conveys the intended separation of AI and authorization but describes a future flow in the present tense, omits the implemented/placeholder boundary, and lacks the spec pointer.
 
 ## Next implementation batches

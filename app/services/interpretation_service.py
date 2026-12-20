@@ -1,12 +1,14 @@
 import re
+from collections.abc import Callable
 from datetime import date, timedelta
 
 from app.schemas.interpretation import AccessProposal, Clarification, ExtractedRequest
+from app.services.resource_catalog import CatalogResource
 
 
 MOCK_CATALOG = {
-    "Finance Database": frozenset({"read"}),
-    "Marketing Dashboard": frozenset({"read", "edit"}),
+    "Finance Database": {"read"},
+    "Marketing Dashboard": {"read", "edit"},
 }
 MOCK_REQUEST_PATTERN = re.compile(
     r"I need (?P<permission>[\w-]+) access to (?P<resource_name>.+?)"
@@ -24,7 +26,20 @@ def extract_with_mock(text: str) -> dict[str, str] | None:
     return match.groupdict()
 
 
-def interpret(text: str, *, today: date) -> AccessProposal | Clarification:
+def find_mock_resources(name: str) -> list[CatalogResource]:
+    return [
+        CatalogResource(resource, permissions)
+        for resource, permissions in MOCK_CATALOG.items()
+        if resource.casefold() == name.casefold()
+    ]
+
+
+def interpret(
+    text: str,
+    *,
+    today: date,
+    find_resources: Callable[[str], list[CatalogResource]] = find_mock_resources,
+) -> AccessProposal | Clarification:
     raw_output = extract_with_mock(text)
     if raw_output is None:
         return Clarification(
@@ -32,17 +47,24 @@ def interpret(text: str, *, today: date) -> AccessProposal | Clarification:
         )
 
     request = ExtractedRequest.model_validate(raw_output)
-    resource = next(
-        (name for name in MOCK_CATALOG if name.casefold() == request.resource_name.casefold()),
+    resources = find_resources(request.resource_name)
+    if not resources:
+        return Clarification(question="What is the exact name of the active resource you need?")
+    if len(resources) > 1:
+        return Clarification(
+            question="More than one active resource matches. Can you provide a distinct catalog name?"
+        )
+
+    resource = resources[0]
+    if not resource.permissions:
+        return Clarification(question="This resource has no catalog permissions. Which resource do you need?")
+    permission = next(
+        (name for name in resource.permissions if name.lower() == request.permission.lower()),
         None,
     )
-    if resource is None:
-        return Clarification(question="Do you mean Finance Database or Marketing Dashboard?")
-
-    permission = request.permission.casefold()
-    if permission not in MOCK_CATALOG[resource]:
-        supported = ", ".join(sorted(MOCK_CATALOG[resource]))
-        return Clarification(question=f"Which permission do you need for {resource}: {supported}?")
+    if permission is None:
+        supported = ", ".join(sorted(resource.permissions))
+        return Clarification(question=f"Which permission do you need for {resource.name}: {supported}?")
 
     try:
         expires_on = date.fromisoformat(request.expiration)
@@ -53,7 +75,7 @@ def interpret(text: str, *, today: date) -> AccessProposal | Clarification:
         return Clarification(question=f"What future date within {MAX_DURATION_DAYS} days should access expire?")
 
     return AccessProposal(
-        resource=resource,
+        resource=resource.name,
         permission=permission,
         purpose=request.purpose,
         expires_on=expires_on,
